@@ -78,7 +78,7 @@ pipeline {
         }
 
         failure {
-            eccho 'Deployment failed. Check Jenkins console logs.'
+            echo 'Deployment failed. Check Jenkins console logs.'
         }
     }
 } 
