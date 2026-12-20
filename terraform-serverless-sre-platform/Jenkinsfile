@@ -16,6 +16,7 @@ pipeline {
 
         // Floci endpoint running on the Mac host
         TF_VAR_floci_endpoint = 'http://192.168.252.1:4566'
+        FLOCI_HOST            = '192.168.252.1'
     }
 
     stages {
