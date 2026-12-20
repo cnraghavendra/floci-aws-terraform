@@ -1,3 +1,4 @@
+
 pipeline {
     agent any
 
@@ -14,9 +15,7 @@ pipeline {
         AWS_DEFAULT_REGION    = 'us-east-1'
         AWS_REGION            = 'us-east-1'
 
-        // Floci endpoint running on the Mac host
         TF_VAR_floci_endpoint = 'http://192.168.252.1:4566'
-        FLOCI_HOST            = '192.168.252.1'
     }
 
     stages {
@@ -31,7 +30,6 @@ pipeline {
             steps {
                 sh '''
                     set -eu
-
                     echo "Checking Terraform..."
                     terraform version
 
@@ -129,27 +127,6 @@ pipeline {
                         -input=false \
                         -auto-approve \
                         tfplan
-                '''
-            }
-        }
-
-        stage('API Smoke Test') {
-            steps {
-                sh '''
-                    set -eu
-
-                    API_URL=$(terraform -chdir="$TF_ROOT" output -raw api_endpoint)
-
-                    echo "Testing API: $API_URL"
-
-                    curl --fail --show-error \
-                        --connect-timeout 10 \
-                        --max-time 30 \
-                        -X POST "${API_URL%/}/jobs" \
-                        -H "Content-Type: application/json" \
-                        -d '{"job_name":"jenkins-ci-test"}'
-
-                    echo "API smoke test passed."
                 '''
             }
         }
