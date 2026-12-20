@@ -1,0 +1,85 @@
+pipeline {
+    agent any 
+  
+    environment {
+        AWS_ACCESS_KEY_ID         = 'test'
+        AWS_SECRET_ACCESS_KEY     = 'test'
+        AWS_DEFAULT_REGION        = 'us-east-1'
+
+
+        // Use localhost:4566 if Jenkins runs natively on Mac.
+        // Use host.docker.internal:4566 if Jenkins runs in Docker.
+        TF_VAR_floci_endpoint      = 'http://host.docker.internal:4566'
+
+    }
+
+    stages {
+        
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+
+        stage('Terraform Format') {
+            steps {
+                sh 'terraform -chdir=infra fmt -check -recursive'
+            }
+        }
+
+
+        stage('Terraform Init') {
+            steps {
+                sh 'terraform -chdir=infra init'
+            }
+        }
+
+       
+        stage('Terraform Plan') {
+            steps {
+                sh 'terraform -chdir=infra plan -out=tfplan'
+            }
+        }
+
+
+        stage('Approval') {
+            steps {
+                input message: 'Approve infrastructure deployments?'
+            }
+        }
+
+
+        stage('Terraform Apply') {
+            steps {
+                sh 'terraform -chdir=infra apply -auto-approve tfplan'
+            }
+        }
+
+        
+        stage('API Smoke Test') {
+            steps {
+                sh '''
+                  API_URL=$(terraform -chdir=infra output -raw api_endpoint)
+
+                  curl --fail --show-error \
+                    -X POST "$API_URL/jobs" \
+                    -H "Content-Type: application/json" \
+                    -d '{"job_name":"jenkins-ci-test"}'
+                '''
+            }
+        }
+    }
+
+   
+    post {
+        success {
+            echo 'Infrastructure deployment completed successfully.'
+        }
+
+        failure {
+            eccho 'Deployment failed. Check Jenkins console logs.'
+        }
+    }
+} 
+
