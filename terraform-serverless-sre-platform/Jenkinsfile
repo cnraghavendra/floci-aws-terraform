@@ -1,77 +1,142 @@
 pipeline {
-    agent any 
-  
+    agent any
+
+    options {
+        disableConcurrentBuilds()
+        timeout(time: 30, unit: 'MINUTES')
+    }
+
     environment {
-        AWS_ACCESS_KEY_ID         = 'test'
-        AWS_SECRET_ACCESS_KEY     = 'test'
-        AWS_DEFAULT_REGION        = 'us-east-1'
+        // Local emulator credentials only. Never use these for real AWS.
+        AWS_ACCESS_KEY_ID     = 'test'
+        AWS_SECRET_ACCESS_KEY = 'test'
+        AWS_DEFAULT_REGION    = 'us-east-1'
+        AWS_REGION            = 'us-east-1'
 
-
-        // Use localhost:4566 if Jenkins runs natively on Mac.
-        // Use host.docker.internal:4566 if Jenkins runs in Docker.
-        TF_VAR_floci_endpoint      = 'http://host.docker.internal:4566'
-
+        // Verify this address is reachable from the Jenkins VM.
+        TF_VAR_floci_endpoint = 'http://host.docker.internal:4566'
     }
 
     stages {
-        
+
         stage('Checkout') {
             steps {
                 checkout scm
             }
         }
 
+        stage('Tool Verification') {
+            steps {
+                sh '''
+                    set -eu
+
+                    echo "Checking Terraform..."
+                    terraform version
+
+                    echo "Checking AWS CLI..."
+                    if command -v aws >/dev/null 2>&1; then
+                        aws --version
+                    else
+                        echo "AWS CLI is not installed (optional for this pipeline)."
+                    fi
+
+                    echo "Checking curl..."
+                    curl --version
+                '''
+            }
+        }
 
         stage('Terraform Format') {
             steps {
-                sh 'terraform -chdir=infra fmt -check -recursive'
+                sh '''
+                    set -eu
+                    terraform -chdir=infra fmt -check -recursive
+                '''
             }
         }
 
+        stage('Terraform Validate') {
+            steps {
+                sh '''
+                    set -eu
+                    terraform -chdir=infra init -backend=false
+                    terraform -chdir=infra validate
+                '''
+            }
+        }
 
         stage('Terraform Init') {
             steps {
-                sh 'terraform -chdir=infra init'
+                sh '''
+                    set -eu
+                    terraform -chdir=infra init -input=false
+                '''
             }
         }
 
-       
         stage('Terraform Plan') {
             steps {
-                sh 'terraform -chdir=infra plan -out=tfplan'
+                sh '''
+                    set -eu
+                    terraform -chdir=infra plan \
+                        -input=false \
+                        -out=tfplan
+                '''
             }
         }
-
 
         stage('Approval') {
             steps {
-                input message: 'Approve infrastructure deployments?'
+                timeout(time: 10, unit: 'MINUTES') {
+                    input message: 'Approve infrastructure deployments?'
+                }
             }
         }
-
 
         stage('Terraform Apply') {
             steps {
-                sh 'terraform -chdir=infra apply -auto-approve tfplan'
+                sh '''
+                    set -eu
+                    terraform -chdir=infra apply \
+                        -input=false \
+                        -auto-approve \
+                        tfplan
+                '''
             }
         }
 
-        
         stage('API Smoke Test') {
             steps {
                 sh '''
-                  API_URL=$(terraform -chdir=infra output -raw api_endpoint)
+                    set -eu
 
-                  curl --fail --show-error \
-                    -X POST "$API_URL/jobs" \
-                    -H "Content-Type: application/json" \
-                    -d '{"job_name":"jenkins-ci-test"}'
+                    echo "Retrieving API endpoint..."
+
+                    API_URL=$(terraform -chdir=infra output -raw api_endpoint)
+
+                    if [ -z "$API_URL" ]; then
+                        echo "ERROR: Terraform API endpoint is empty."
+                        exit 1
+                    fi
+
+                    echo "API endpoint: $API_URL"
+
+                    echo "Testing API POST /jobs..."
+
+                    curl --fail --show-error \
+                        --connect-timeout 10 \
+                        --max-time 30 \
+                        -X POST "${API_URL%/}/jobs" \
+                        -H "Content-Type: application/json" \
+                        -d '{"job_name":"jenkins-ci-test"}'
+
+                    echo ""
+                    echo "API smoke test completed successfully."
                 '''
             }
         }
     }
 
-   
     post {
         success {
             echo 'Infrastructure deployment completed successfully.'
@@ -80,6 +145,13 @@ pipeline {
         failure {
             echo 'Deployment failed. Check Jenkins console logs.'
         }
-    }
-} 
 
+        aborted {
+            echo 'Pipeline was aborted.'
+        }
+
+        always {
+            echo 'Terraform Serverless SRE Platform pipeline execution finished.'
+        }
+    }
+}
