@@ -7,15 +7,13 @@ pipeline {
     }
 
     environment {
-        // Local emulator credentials only. Never use these for real AWS.
         TF_ROOT = 'terraform-serverless-sre-platform/infra'
-        
+
         AWS_ACCESS_KEY_ID     = 'test'
         AWS_SECRET_ACCESS_KEY = 'test'
         AWS_DEFAULT_REGION    = 'us-east-1'
         AWS_REGION            = 'us-east-1'
 
-        // Verify this address is reachable from the Jenkins VM.
         TF_VAR_floci_endpoint = 'http://host.docker.internal:4566'
     }
 
@@ -31,19 +29,12 @@ pipeline {
             steps {
                 sh '''
                     set -eu
-
                     echo "Checking Terraform..."
                     terraform version
 
-                    echo "Checking AWS CLI..."
-                    if command -v aws >/dev/null 2>&1; then
-                        aws --version
-                    else
-                        echo "AWS CLI is not installed (optional for this pipeline)."
-                    fi
-
-                    echo "Checking curl..."
-                    curl --version
+                    echo "Checking Terraform directory..."
+                    test -d "$TF_ROOT"
+                    ls -la "$TF_ROOT"
                 '''
             }
         }
@@ -52,17 +43,7 @@ pipeline {
             steps {
                 sh '''
                     set -eu
-                    terraform -chdir=${TF_ROOT} fmt -check -recursive
-                '''
-            }
-        }
-
-        stage('Terraform Validate') {
-            steps {
-                sh '''
-                    set -eu
-                    terraform -chdir=${TF_ROOT} init -backend=false
-                    terraform -chdir=${TF_ROOT} validate
+                    terraform -chdir="$TF_ROOT" fmt -check -recursive
                 '''
             }
         }
@@ -71,7 +52,16 @@ pipeline {
             steps {
                 sh '''
                     set -eu
-                    terraform -chdir=${TF_ROOT} init -input=false
+                    terraform -chdir="$TF_ROOT" init -input=false
+                '''
+            }
+        }
+
+        stage('Terraform Validate') {
+            steps {
+                sh '''
+                    set -eu
+                    terraform -chdir="$TF_ROOT" validate
                 '''
             }
         }
@@ -80,7 +70,7 @@ pipeline {
             steps {
                 sh '''
                     set -eu
-                    terraform -chdir=${TF_ROOT} plan \
+                    terraform -chdir="$TF_ROOT" plan \
                         -input=false \
                         -out=tfplan
                 '''
@@ -90,7 +80,7 @@ pipeline {
         stage('Approval') {
             steps {
                 timeout(time: 10, unit: 'MINUTES') {
-                    input message: 'Approve infrastructure deployments?'
+                    input message: 'Approve infrastructure deployment?'
                 }
             }
         }
@@ -99,7 +89,7 @@ pipeline {
             steps {
                 sh '''
                     set -eu
-                    terraform -chdir=${TF_ROOT} apply \
+                    terraform -chdir="$TF_ROOT" apply \
                         -input=false \
                         -auto-approve \
                         tfplan
@@ -112,18 +102,9 @@ pipeline {
                 sh '''
                     set -eu
 
-                    echo "Retrieving API endpoint..."
+                    API_URL=$(terraform -chdir="$TF_ROOT" output -raw api_endpoint)
 
-                    API_URL=$(terraform -chdir=${TF_ROOT} output -raw api_endpoint)
-
-                    if [ -z "$API_URL" ]; then
-                        echo "ERROR: Terraform API endpoint is empty."
-                        exit 1
-                    fi
-
-                    echo "API endpoint: $API_URL"
-
-                    echo "Testing API POST /jobs..."
+                    echo "Testing API: $API_URL"
 
                     curl --fail --show-error \
                         --connect-timeout 10 \
@@ -132,8 +113,7 @@ pipeline {
                         -H "Content-Type: application/json" \
                         -d '{"job_name":"jenkins-ci-test"}'
 
-                    echo ""
-                    echo "API smoke test completed successfully."
+                    echo "API smoke test passed."
                 '''
             }
         }
