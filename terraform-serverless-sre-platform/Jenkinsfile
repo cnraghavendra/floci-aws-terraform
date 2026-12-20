@@ -14,6 +14,7 @@ pipeline {
         AWS_DEFAULT_REGION    = 'us-east-1'
         AWS_REGION            = 'us-east-1'
 
+        // Floci endpoint running on the Mac host
         TF_VAR_floci_endpoint = 'http://192.168.252.1:4566'
     }
 
@@ -29,12 +30,44 @@ pipeline {
             steps {
                 sh '''
                     set -eu
+
                     echo "Checking Terraform..."
                     terraform version
+
+                    echo "Checking required tools..."
+                    command -v curl
 
                     echo "Checking Terraform directory..."
                     test -d "$TF_ROOT"
                     ls -la "$TF_ROOT"
+                '''
+            }
+        }
+
+        stage('Floci Connectivity Check') {
+            steps {
+                sh '''
+                    set -eu
+
+                    echo "Checking Floci endpoint..."
+                    echo "Endpoint: $TF_VAR_floci_endpoint"
+
+                    HTTP_CODE=$(curl -sS \
+                        -o /tmp/floci-response.xml \
+                        -w "%{http_code}" \
+                        --connect-timeout 5 \
+                        --max-time 15 \
+                        "$TF_VAR_floci_endpoint")
+
+                    echo "Floci HTTP Status: $HTTP_CODE"
+
+                    if [ "$HTTP_CODE" != "200" ]; then
+                        echo "ERROR: Floci connectivity check failed"
+                        cat /tmp/floci-response.xml
+                        exit 1
+                    fi
+
+                    echo "Floci connectivity successful."
                 '''
             }
         }
@@ -70,6 +103,7 @@ pipeline {
             steps {
                 sh '''
                     set -eu
+
                     terraform -chdir="$TF_ROOT" plan \
                         -input=false \
                         -out=tfplan
@@ -89,6 +123,7 @@ pipeline {
             steps {
                 sh '''
                     set -eu
+
                     terraform -chdir="$TF_ROOT" apply \
                         -input=false \
                         -auto-approve \
