@@ -10,6 +10,8 @@ The architecture follows a three-tier model with network isolation, scalable app
 
 ## 2. Complete AWS Architecture Diagram
 
+![image alt](https://github.com/cnraghavendra/floci-aws-terraform/blob/main/Architecture.jpg)
+
 The following diagram represents the proposed end-to-end infrastructure.
 
 ```mermaid
